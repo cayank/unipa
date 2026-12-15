@@ -65,7 +65,7 @@ def bundle_info(app: Path) -> dict:
         "bundle_id": info.get("CFBundleIdentifier", ""),
     }
 
-def inspect_bundle(app: Path, excluded_extensions: list[str] | None = None) -> dict:
+def inspect_bundle(app: Path, excluded_extensions: list[str] | None = None, *, skip_watch: bool = False) -> dict:
     info = bundle_info(app)
     app = Path(info["path"])
     main_binary = MachO(Path(info["executable"]).read_bytes())
@@ -83,17 +83,26 @@ def inspect_bundle(app: Path, excluded_extensions: list[str] | None = None) -> d
     encrypted = []
     binaries = []
     universal = []
+    watch_apps = []
     for root, dirs, files in os.walk(app, followlinks=False):
-        if Path(root) == app / "PlugIns":
+        directory = Path(root)
+        if directory == app / "PlugIns":
             dirs[:] = [name for name in dirs if name not in excluded]
 
         for name in dirs + files:
-            item = Path(root) / name
+            item = directory / name
             if item.is_symlink() and not item.resolve().is_relative_to(app):
                 raise MachOError(f"Bundle symlink escapes app: {item}")
 
+        if skip_watch and directory == app / "Watch":
+            watch_apps = [directory / name for name in dirs if name.endswith(".app")]
+            if any(Path(info["executable"]).is_relative_to(watch) for watch in watch_apps):
+                raise MachOError("Main executable cannot be inside a Watch companion")
+        if any(directory.is_relative_to(watch) for watch in watch_apps):
+            continue
+
         for name in files:
-            item = Path(root) / name
+            item = directory / name
             if item.is_symlink():
                 continue
 
@@ -120,6 +129,8 @@ def inspect_bundle(app: Path, excluded_extensions: list[str] | None = None) -> d
         platform = build_platform(main_binary)
     except MachOError:
         platform = 0
+    if watch_apps:
+        info["skipped_watch_apps"] = sorted(watch.name for watch in watch_apps)
     return {**info, "platform": platform, "binaries": binaries, "encrypted": encrypted, "universal": universal}
 
 def recover(
@@ -163,12 +174,15 @@ def parse_args() -> argparse.Namespace:
     for command in ("bundle-info", "inspect-bundle", "thin-bundle"):
         bundle = commands.add_parser(command)
         bundle.add_argument("--app", type=Path, required=True)
+        if command != "bundle-info":
+            bundle.add_argument("--skip-watch", action="store_true")
         if command == "inspect-bundle":
             bundle.add_argument("--exclude-extension", action="append", default=[])
 
     ipa = commands.add_parser("extract-ipa")
     ipa.add_argument("--ipa", type=Path, required=True)
     ipa.add_argument("--output-dir", type=Path, required=True)
+    ipa.add_argument("--skip-watch", action="store_true")
 
     settings = commands.add_parser("configure-bundle")
     settings.add_argument("--app", type=Path, required=True)
@@ -225,7 +239,7 @@ def parse_args() -> argparse.Namespace:
 def run_command(args: argparse.Namespace) -> dict:
     if args.command == "extract-ipa":
         app = extract_ipa(args.ipa, args.output_dir)
-        inspection = inspect_bundle(app)
+        inspection = inspect_bundle(app, skip_watch=args.skip_watch)
         if inspection["encrypted"]:
             names = ", ".join(str(Path(binary).relative_to(app)) for binary in inspection["encrypted"])
             raise MachOError(f"--decrypted-ipa requires decrypted binaries; encrypted: {names}")
@@ -235,10 +249,10 @@ def run_command(args: argparse.Namespace) -> dict:
         return bundle_info(args.app)
 
     if args.command == "inspect-bundle":
-        return inspect_bundle(args.app, args.exclude_extension)
+        return inspect_bundle(args.app, args.exclude_extension, skip_watch=args.skip_watch)
 
     if args.command == "thin-bundle":
-        return thin_bundle(inspect_bundle(args.app))
+        return thin_bundle(inspect_bundle(args.app, skip_watch=args.skip_watch))
 
     if args.command == "configure-bundle":
         return configure_bundle(args.app, args.bundle_id, args.bundle_name)
@@ -247,7 +261,8 @@ def run_command(args: argparse.Namespace) -> dict:
         return check_runtime(bundle_info(args.app), args.dylib, args.force)
 
     if args.command == "convert-macos":
-        return convert_bundle(inspect_bundle(args.app), args.output_dir, args.identity, args.keychain_instance, args.bundle_id, args.bundle_name, incoming_network=args.incoming_network, force=args.force, bypass_jailbreak=args.bypass_jailbreak, bypass_pinning=args.bypass_pinning, stub_frameworks=args.stub_frameworks)
+        inspection = inspect_bundle(args.app, skip_watch=True)
+        return convert_bundle(inspection, args.output_dir, args.identity, args.keychain_instance, args.bundle_id, args.bundle_name, incoming_network=args.incoming_network, force=args.force, bypass_jailbreak=args.bypass_jailbreak, bypass_pinning=args.bypass_pinning, stub_frameworks=args.stub_frameworks)
 
     if args.command == "prepare-injection":
         return prepare_injection(bundle_info(args.app), args.dylib, args.output_dir, args.stealth)

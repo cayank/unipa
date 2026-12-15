@@ -28,6 +28,10 @@ Before signing, unipa checks each binary's platform and library paths again.
 
 Use `--macos --force` to refresh the runtime in a new copy of an already-converted app.
 
+## Apple Watch
+
+`--macos` leaves `Watch/*.app` bundles intact in the IPA and omits them from the Mac app. The conversion report lists them under `skipped_watch_apps`. Other watchOS binaries stop conversion.
+
 ## Bundle settings
 
 The Mac app filename uses the source app's display name, falling back to its bundle name. The executable filename stays the same. The original bundle ID is preserved unless you use `--bundle-id`.

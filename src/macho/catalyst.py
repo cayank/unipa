@@ -21,6 +21,7 @@ from stub import build_stub, retarget
 ARM64 = 0x100000C
 MACOS = 1
 IOS = 2
+WATCHOS = 4
 MAC_CATALYST = 6
 SWIFT_UIKIT = "@rpath/libswiftUIKit.dylib"
 CATALYST_SWIFT_UIKIT = "/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib"
@@ -77,6 +78,11 @@ def inspect_binary(path: Path, app: Path) -> Binary:
     except MachOError as error:
         raise MachOError(f"{path}: {error}") from error
 
+    if platform == WATCHOS:
+        raise MachOError(
+            "Mac Catalyst conversion does not support watchOS binaries "
+            f"(platform {platform}): {path.relative_to(app)}"
+        )
     if platform not in (MACOS, IOS, MAC_CATALYST):
         raise MachOError(f"Unsupported build platform {platform}: {path}")
     return Binary(path.relative_to(app), platform, sdk, SWIFT_UIKIT in libraries)
@@ -213,7 +219,10 @@ def convert_bundle(inspection: dict, output_dir: Path, identity: str, keychain_i
     if inspection["encrypted"]:
         raise MachOError("Decrypt all binaries before macOS conversion")
     
-    if any(source.rglob("*.appex")):
+    watch_apps = inspection.get("skipped_watch_apps", [])
+    watch_dir = source / "Watch"
+    companions = {watch_dir / name for name in watch_apps}
+    if any(companions.isdisjoint(extension.parents) for extension in source.rglob("*.appex")):
         raise MachOError("macOS conversion does not support retained iOS extensions")
     
     bundle_id = inspection["bundle_id"]
@@ -277,10 +286,18 @@ def convert_bundle(inspection: dict, output_dir: Path, identity: str, keychain_i
             "library": "Frameworks/UnipaRuntime.dylib",
         },
     }
+    if watch_apps:
+        report["skipped_watch_apps"] = watch_apps
     write_json(report_path, report)
 
+    def ignore_watch(directory: str, _names: list[str]) -> list[str]:
+        parent = Path(directory)
+        if parent == source and all(child in companions for child in watch_dir.iterdir()):
+            return ["Watch"]
+        return watch_apps if parent == watch_dir else []
+
     try:
-        shutil.copytree(source, pending, symlinks=True)
+        shutil.copytree(source, pending, symlinks=True, ignore=ignore_watch if companions else None)
         for item in pending.rglob("*"):
             if item.is_symlink() and not item.resolve().is_relative_to(pending):
                 raise MachOError(f"Copied bundle symlink escapes app: {item}")

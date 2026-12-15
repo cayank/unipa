@@ -26,6 +26,7 @@ export type CatalystConversion = {
     database: string;
   } | null;
   binaries: CatalystBinary[];
+  skipped_watch_apps?: string[];
   signed_targets: string[];
   runtime: {
     working_directory: string;

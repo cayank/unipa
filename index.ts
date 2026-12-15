@@ -297,7 +297,9 @@ const main = async () => {
     const temporary = await mkdtemp(path.join(tmpdir(), "unipa-ipa-"));
     try {
       log.info("Extracting decrypted IPA…");
-      const input = await runMachO<{ app: string }>("extract-ipa", ["--ipa", archive, "--output-dir", temporary]);
+      const args = ["--ipa", archive, "--output-dir", temporary];
+      options.macos && args.push("--skip-watch");
+      const input = await runMachO<{ app: string }>("extract-ipa", args);
       await processApp(options, host, input.app);
     } finally {
       await rm(temporary, { recursive: true, force: true });
@@ -317,6 +319,7 @@ const processApp = async (
   const source = await resolveApp(selected);
   const excluded = await getExcludedExtensions(source.path, options.keepExtensions, options.excludedExtensions);
   const inspectionArgs = ["--app", source.path];
+  options.macos && inspectionArgs.push("--skip-watch");
   for (const extension of excluded) {
     inspectionArgs.push("--exclude-extension", extension);
   }
@@ -327,6 +330,9 @@ const processApp = async (
 
   log.info(`Working directory: ${workspace}`);
   log.info(`App: ${source.name} (${source.bundle_id})`);
+  for (const companion of sourceInspection.skipped_watch_apps ?? []) {
+    log.info(`Skipping Watch/${companion} for Mac Catalyst`);
+  }
 
   let injection: InjectionPlan | undefined;
   if (options.injectedLibraries.length) {
@@ -347,7 +353,9 @@ const processApp = async (
 
   let thinned: string[] = [];
   if (sourceInspection.universal.length) {
-    const result = await runMachO<{ binaries: string[] }>("thin-bundle", ["--app", app]);
+    const args = ["--app", app];
+    options.macos && args.push("--skip-watch");
+    const result = await runMachO<{ binaries: string[] }>("thin-bundle", args);
     thinned = result.binaries;
     for (const binary of thinned) {
       log.info(`Thinned ${binary}`);
@@ -429,7 +437,7 @@ const processApp = async (
   }
 
   const catalystSource = sourceInspection.platform === 6;
-  const ipa = catalystSource ? null : await pack(app, workspace, identity, injections);
+  const ipa = catalystSource ? null : await pack(app, workspace, identity, injections, options.macos);
   const patchedApp = catalystSource && !options.macos ? await packApp(app, workspace, identity, injections) : null;
 
   let macos = null;
