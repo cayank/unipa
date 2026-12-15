@@ -67,9 +67,9 @@ These restrictions apply only to the generated Mac app. They reduce filesystem-b
 
 ## Anti-detection bypass
 
-`--bypass-jailbreak` adds `src/hooks/jailbreak/jailbreak.m` to the runtime. It hides jailbreak-related paths and URL schemes and makes the app bundle look read-only like iOS, so apps that refuse to run on a jailbroken device keep working. It also renames each injected dylib to a neutral `lib<hash>.dylib`, so name-based checks cannot spot it. Any matching `.config` file follows the new name.
+`--bypass-jailbreak` injects a best-effort hook that hides common jailbreak paths and URL schemes, masks `ptrace`/`sysctl` debugger checks, and obscures the generated library name. It is not a universal bypass for app-specific integrity checks.
 
-`--bypass-pinning` adds `src/hooks/pinning/pinning.m` to the runtime. It makes `SecTrustEvaluate` and `SecTrustEvaluateWithError` always succeed, so the app accepts a proxy's TLS certificate instead of rejecting it through certificate pinning.
+`--bypass-pinning` injects a standalone `UnipaPinning.dylib` into the output when building an IPA, or adds the same hook to the Mac runtime during Catalyst conversion. It covers common NSURLSession/NSURLConnection, AFNetworking, TrustKit, Cordova, Security, SecureTransport, and BoringSSL validation paths. Pinning implemented entirely inside app code may still require a targeted hook.
 
 This is meant for testing apps you work on. It does not defeat server-side checks or app-specific integrity verification.
 

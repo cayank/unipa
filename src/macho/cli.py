@@ -12,7 +12,7 @@ from universal import read_binary, thin_bundle
 from ipa import extract_ipa
 from artifacts import write_json, write_new
 from bundle import configure_bundle
-from catalyst import check_runtime, convert_bundle
+from catalyst import build_pinning_hook, check_runtime, convert_bundle
 from load_commands import build_platform
 from inject import apply_injection, prepare_injection
 from reader import (
@@ -217,6 +217,11 @@ def parse_args() -> argparse.Namespace:
     inject.add_argument("--app", type=Path, required=True)
     inject.add_argument("--prepared", type=Path, required=True)
 
+    pinning = commands.add_parser("build-pinning")
+    pinning.add_argument("--app", type=Path, required=True)
+    pinning.add_argument("--output", type=Path, required=True)
+    pinning.add_argument("--bypass-jailbreak", action="store_true")
+
     inspect = commands.add_parser("inspect")
     inspect.add_argument("--binary", type=Path, required=True)
 
@@ -269,6 +274,10 @@ def run_command(args: argparse.Namespace) -> dict:
 
     if args.command == "inject":
         return apply_injection(bundle_info(args.app), args.prepared)
+
+    if args.command == "build-pinning":
+        executable = Path(bundle_info(args.app)["executable"])
+        return {"output": str(build_pinning_hook(executable, args.output, args.bypass_jailbreak))}
 
     if args.command == "recover":
         return recover(args.binary, args.core, args.output_dir, args.base)

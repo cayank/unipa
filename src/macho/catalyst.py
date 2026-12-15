@@ -177,7 +177,8 @@ def add_runtime_hooks(executable: Path, app: Path, isolated_keychain: bool = Fal
             raise MachOError(f"Runtime helper already exists: {library}")
         library.unlink()
 
-    sources = RUNTIME_HOOKS + (KEYCHAIN_HOOKS if isolated_keychain else []) + (JAILBREAK_HOOKS if bypass_jailbreak else []) + (PINNING_HOOKS if bypass_pinning else [])
+    support_hooks = ["pinning/fishhook.c"] if bypass_jailbreak or bypass_pinning else []
+    sources = RUNTIME_HOOKS + (KEYCHAIN_HOOKS if isolated_keychain else []) + (JAILBREAK_HOOKS if bypass_jailbreak else []) + (PINNING_HOOKS if bypass_pinning else []) + support_hooks
     keychain_libraries = ["-lsqlite3"] if isolated_keychain else []
 
     run_tool(
@@ -210,6 +211,47 @@ def add_runtime_hooks(executable: Path, app: Path, isolated_keychain: bool = Fal
         data = add_dylibs(data, [RUNTIME_LIBRARY])
     executable.write_bytes(data)
     return inspect_binary(library, app)
+
+def build_pinning_hook(executable: Path, output: Path, bypass_jailbreak: bool = False) -> Path:
+    platform = build_platform(MachO(executable.read_bytes()))
+    if platform == IOS:
+        sdk_name = "iphoneos"
+        minimum_flag = "-miphoneos-version-min=14.0"
+    elif platform in (MACOS, MAC_CATALYST):
+        sdk_name = "macosx"
+        minimum_flag = "-mmacosx-version-min=11.0"
+    else:
+        raise MachOError(f"Pinning hook does not support platform {platform}")
+
+    sdk = Path(run_tool("/usr/bin/xcrun", "--sdk", sdk_name, "--show-sdk-path"))
+    source = Path(__file__).resolve().parents[1] / "hooks" / "pinning" / "pinning.m"
+    fishhook = source.with_name("fishhook.c")
+    jailbreak = source.parents[1] / "jailbreak" / "jailbreak.m"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    run_tool(
+        "/usr/bin/xcrun",
+        "clang",
+        "-arch",
+        "arm64",
+        minimum_flag,
+        "-isysroot",
+        str(sdk),
+        "-dynamiclib",
+        "-fobjc-arc",
+        "-framework",
+        "Foundation",
+        "-framework",
+        "Security",
+        "-Wl,-install_name,@executable_path/Frameworks/" + output.name,
+        "-I",
+        str(source.parents[1]),
+        str(source),
+        str(fishhook),
+        *(str(jailbreak),) if bypass_jailbreak else (),
+        "-o",
+        str(output),
+    )
+    return output
 
 def convert_bundle(inspection: dict, output_dir: Path, identity: str, keychain_instance: str | None = None,
                    bundle_id_override: str | None = None, bundle_name: str | None = None, *, incoming_network: bool = False, force: bool = False, bypass_jailbreak: bool = False, bypass_pinning: bool = False, stub_frameworks: str | None = None) -> dict:

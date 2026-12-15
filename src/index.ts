@@ -3,6 +3,7 @@ export * from "./process";
 export * from "./apps";
 export * from "./pack";
 export * from "./inject";
+export * from "./pinning";
 export * from "./cleanup";
 export * from "./catalyst";
 export * from "./bundle";

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { parseArgs } from "node:util";
@@ -20,6 +21,7 @@ import {
   runDirectoryPrefix,
   prepareInjection,
   injectLibraries,
+  buildPinningLibrary,
   runMachO,
   type InjectionPlan,
   type BundleConfiguration,
@@ -54,8 +56,8 @@ Options:
   --no-sign                   Skip signing (patching invalidates the original signature)
   --macos                     Also build a standalone Mac Catalyst .app (experimental)
   --force                     Re-convert an already-converted Mac app, replacing its unipa runtime
-  --bypass-jailbreak          Hide jailbreak/debug indicators from the Mac app (anti-detection)
-  --bypass-pinning            Make SSL/TLS trust checks in the Mac app always succeed (anti-detection)
+  --bypass-jailbreak          Inject a best-effort jailbreak/debug check bypass (anti-detection)
+  --bypass-pinning            Inject a best-effort SSL/TLS pinning bypass (anti-detection)
   --stub-frameworks <names>   Stub iOS-only frameworks missing on macOS, e.g. ActivityKit (comma-separated)
   --native-keychain           Use the system Keychain for --macos output (default: isolated storage)
   --version                   Show version
@@ -149,8 +151,8 @@ const parseOptions = () => {
 
   if (values["native-keychain"] && !values.macos) throw new Error("--native-keychain requires --macos");
   if (values.force && !values.macos) throw new Error("--force requires --macos");
-  if (values["bypass-jailbreak"] && !values.macos) throw new Error("--bypass-jailbreak requires --macos");
-  if (values["bypass-pinning"] && !values.macos) throw new Error("--bypass-pinning requires --macos");
+  // if (values["bypass-jailbreak"] && !values.macos) throw new Error("--bypass-jailbreak requires --macos");
+  // if (values["bypass-pinning"] && !values.macos) throw new Error("--bypass-pinning requires --macos");
   if (values["stub-frameworks"] && !values.macos) throw new Error("--stub-frameworks requires --macos");
   const keychainInstance = values.macos && !values["native-keychain"] ? "default" : undefined;
 
@@ -328,10 +330,21 @@ const processApp = async (options: NonNullable<ReturnType<typeof parseOptions>>,
     log.info(`Skipping Watch/${companion} for Mac Catalyst`);
   }
 
+  let pinningLibrary: string | undefined;
+  if ((options.bypassPinning || options.bypassJailbreak) && !options.macos) {
+    const pinningName = `lib${randomBytes(6).toString("hex")}.dylib`;
+    pinningLibrary = await buildPinningLibrary(source.path, path.join(workspace, "pinning", pinningName), options.bypassJailbreak);
+    log.info("Built the iOS security hook library.");
+  }
+
+  const injectionSources = [
+    ...options.injectedLibraries,
+    ...(pinningLibrary ? [pinningLibrary] : []),
+  ];
   let injection: InjectionPlan | undefined;
-  if (options.injectedLibraries.length) {
+  if (injectionSources.length) {
     log.info("Preparing injected libraries…");
-    injection = await prepareInjection(source.path, options.injectedLibraries, workspace, options.bypassJailbreak);
+    injection = await prepareInjection(source.path, injectionSources, workspace, options.bypassJailbreak);
   }
 
   options.macos && (await checkCatalystRuntime(source.path, injection?.libraries, options.force));
@@ -416,7 +429,7 @@ const processApp = async (options: NonNullable<ReturnType<typeof parseOptions>>,
     recoveries.push({ ...result, binary: relative, core: binaryCore, artifacts });
   }
 
-  !encrypted.length && log.info("No encrypted Mach-O files found; no dump needed.");
+  !encrypted.length && log.info("No encrypted Mach-O files found, no dump needed.");
 
   let bundle: BundleConfiguration | null = null;
   if (options.bundleId !== undefined || options.bundleName !== undefined) {
