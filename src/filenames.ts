@@ -11,7 +11,7 @@ const filenameStem = (name: string, maxLength: number): string => {
     .replace(/^-+|-+$/g, "");
 
   return stem.slice(0, maxLength).replace(/-+$/, "") || "app";
-}
+};
 
 export const outputFilename = (name: string, suffix: string): string => {
   return filenameStem(name, maxFilenameBytes - Buffer.byteLength(suffix)) + suffix;

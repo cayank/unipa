@@ -60,8 +60,10 @@ export const checkCatalystTools = async (): Promise<void> => {
 
 export const checkCatalystRuntime = async (app: string, libraries: InjectedLibrary[] = [], force = false): Promise<void> => {
   const args = ["--app", app];
-  for (const library of libraries) args.push("--dylib", library.load_command);
-  if (force) args.push("--force");
+  for (const library of libraries) {
+    args.push("--dylib", library.load_command);
+  }
+  force && args.push("--force");
   await runMachO("check-macos-runtime", args);
 };
 
@@ -78,15 +80,13 @@ export const createCatalystApp = async (
   stubFrameworks?: string,
 ): Promise<CatalystConversion> => {
   const args = ["--app", app, "--output-dir", outputDir, "--identity", identity];
-  if (incomingNetwork) args.push("--incoming-network");
-  if (force) args.push("--force");
-  if (bypassJailbreak) args.push("--bypass-jailbreak");
-  if (bypassPinning) args.push("--bypass-pinning");
-  if (stubFrameworks) args.push("--stub-frameworks", stubFrameworks);
-  if (keychainInstance !== undefined) {
-    args.push("--keychain-instance", keychainInstance);
-  }
-  if (bundle.id !== undefined) args.push(`--bundle-id=${bundle.id}`);
-  if (bundle.name !== undefined) args.push(`--bundle-name=${bundle.name}`);
+  incomingNetwork && args.push("--incoming-network");
+  force && args.push("--force");
+  bypassJailbreak && args.push("--bypass-jailbreak");
+  bypassPinning && args.push("--bypass-pinning");
+  stubFrameworks && args.push("--stub-frameworks", stubFrameworks);
+  keychainInstance !== undefined && args.push("--keychain-instance", keychainInstance);
+  bundle.id !== undefined && args.push(`--bundle-id=${bundle.id}`);
+  bundle.name !== undefined && args.push(`--bundle-name=${bundle.name}`);
   return runMachO<CatalystConversion>("convert-macos", args);
 };

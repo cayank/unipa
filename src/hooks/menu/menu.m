@@ -144,19 +144,38 @@ static id unipaMenu(void) {
     ]);
 }
 
+static BOOL replaceMenu(id builder) {
+    @try {
+        ((void (*)(id, SEL, NSString *, id))objc_msgSend)(
+            builder, NSSelectorFromString(@"replaceMenuForIdentifier:withMenu:"), menuIdentifier, unipaMenu());
+        return YES;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+static BOOL insertMenu(id builder, NSString *anchor) {
+    @try {
+        ((void (*)(id, SEL, id, NSString *))objc_msgSend)(
+            builder, NSSelectorFromString(@"insertSiblingMenu:afterMenuForIdentifier:"), unipaMenu(), anchor);
+        return YES;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
 static void buildMenu(id application, SEL selector, id builder) {
     originalBuildMenu(application, selector, builder);
     id mainSystem = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"UIMenuSystem"), NSSelectorFromString(@"mainSystem"));
     if ([builder valueForKey:@"system"] != mainSystem) return;
     SEL find = NSSelectorFromString(@"menuForIdentifier:");
     if (((id (*)(id, SEL, NSString *))objc_msgSend)(builder, find, menuIdentifier)) {
-        ((void (*)(id, SEL, NSString *, id))objc_msgSend)(builder, NSSelectorFromString(@"replaceMenuForIdentifier:withMenu:"), menuIdentifier, unipaMenu());
+        replaceMenu(builder);
         return;
     }
-    for (NSString *anchor in @[@"com.apple.menu.help", @"com.apple.menu.window"]) {
+    for (NSString *anchor in @[@"com.apple.menu.window", @"com.apple.menu.view", @"com.apple.menu.help"]) {
         if (!((id (*)(id, SEL, NSString *))objc_msgSend)(builder, find, anchor)) continue;
-        ((void (*)(id, SEL, id, NSString *))objc_msgSend)(builder, NSSelectorFromString(@"insertSiblingMenu:afterMenuForIdentifier:"), unipaMenu(), anchor);
-        return;
+        if (insertMenu(builder, anchor)) return;
     }
 }
 

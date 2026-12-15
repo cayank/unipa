@@ -279,14 +279,12 @@ const getHostInfo = async () => {
 };
 
 const main = async () => {
-  if (process.platform !== "darwin") {
-    throw new Error("unipa is only supported on macOS.");
-  }
+  if (process.platform !== "darwin") throw new Error("unipa is only supported on macOS.");
 
   const options = parseOptions();
   if (!options) return;
-  if (process.stdout.isTTY) console.clear();
-  if (options.macos) await checkCatalystTools();
+  process.stdout.isTTY && console.clear();
+  options.macos && (await checkCatalystTools());
 
   const host = await getHostInfo();
   log.info(`Host: macOS ${host.version} (${host.build}), ${host.arch}`);
@@ -311,11 +309,7 @@ const main = async () => {
   await processApp(options, host, selected);
 };
 
-const processApp = async (
-  options: NonNullable<ReturnType<typeof parseOptions>>,
-  host: Awaited<ReturnType<typeof getHostInfo>>,
-  selected: string,
-) => {
+const processApp = async (options: NonNullable<ReturnType<typeof parseOptions>>, host: Awaited<ReturnType<typeof getHostInfo>>, selected: string) => {
   const source = await resolveApp(selected);
   const excluded = await getExcludedExtensions(source.path, options.keepExtensions, options.excludedExtensions);
   const inspectionArgs = ["--app", source.path];
@@ -340,7 +334,7 @@ const processApp = async (
     injection = await prepareInjection(source.path, options.injectedLibraries, workspace, options.bypassJailbreak);
   }
 
-  if (options.macos) await checkCatalystRuntime(source.path, injection?.libraries, options.force);
+  options.macos && (await checkCatalystRuntime(source.path, injection?.libraries, options.force));
 
   let app = path.join(workspace, "Payload", path.basename(source.path));
   await mkdir(path.dirname(app), { mode: 0o700 });
@@ -364,7 +358,11 @@ const processApp = async (
 
   await writeFile(
     path.join(workspace, "source.json"),
-    JSON.stringify({ ...sourceInspection, selected, decrypted_ipa: options.decryptedIpa ? path.resolve(options.decryptedIpa) : null, host, excluded_extensions: excluded }, null, 2),
+    JSON.stringify(
+      { ...sourceInspection, selected, decrypted_ipa: options.decryptedIpa ? path.resolve(options.decryptedIpa) : null, host, excluded_extensions: excluded },
+      null,
+      2,
+    ),
     { mode: 0o600 },
   );
 
@@ -397,7 +395,7 @@ const processApp = async (
     log.info(`Check → extract → patch: ${relative}`);
 
     const args = ["--binary", staged, "--core", binaryCore, "--output-dir", artifacts];
-    if (options.base && binary === source.executable) args.push("--base", options.base);
+    options.base && binary === source.executable && args.push("--base", options.base);
 
     let result: Recovery;
     try {
@@ -418,9 +416,7 @@ const processApp = async (
     recoveries.push({ ...result, binary: relative, core: binaryCore, artifacts });
   }
 
-  if (!encrypted.length) {
-    log.info("No encrypted Mach-O files found; no dump needed.");
-  }
+  !encrypted.length && log.info("No encrypted Mach-O files found; no dump needed.");
 
   let bundle: BundleConfiguration | null = null;
   if (options.bundleId !== undefined || options.bundleName !== undefined) {

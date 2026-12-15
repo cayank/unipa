@@ -49,6 +49,12 @@ unipa replaces the original entitlements with a sandbox profile.
 
 Push notifications, cross-app sharing, and other provisioned features may need extra setup.
 
+## App Group files
+
+If the Mac app lacks the entitlement for a `group.*` ID, FileManager returns a private folder at `Library/Application Support/UnipaAppGroups/<group-id>/` in the app's sandbox. Entitled groups work as usual.
+
+The folder starts empty and stays private to the app. Shared preferences and hard-coded paths are unchanged. **Reset App…** clears the folder when you select app files.
+
 ## Keychain storage
 
 The generated Mac app uses independent Keychain storage by default. `--native-keychain` uses the system Keychain instead. The IPA is unaffected. See [isolated Keychain storage](keychain.md) for details and security limits.
