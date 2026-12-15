@@ -4,15 +4,29 @@
 
 ## How it works
 
-Before dumping, unipa checks that `vtool`, `install_name_tool`, and `clang` are installed. Once the IPA is verified, it runs the Python converter (`src/macho/catalyst.py`) on the copy.
+### Requirements
 
-Every binary must be a decrypted, thin arm64 Mach-O file, and the main executable must target iOS or Mac Catalyst. Kept iOS extensions are rejected. The converter uses `vtool` to retag iOS build-version commands as Mac Catalyst with minimum version 11.0. Each binary keeps its SDK version, with 14.0 as the floor, because UIKit enables newer behavior, such as the iPadOS 18 tab bar, only for apps built with a newer SDK. Libraries that are already Mac Catalyst or native macOS keep their platform. Retagging changes metadata, not the code, and does not guarantee runtime compatibility.
+- `vtool`, `install_name_tool`, and `clang` must be installed.
+- All binaries in the Mac app must be decrypted, thin arm64 Mach-O files.
+- The main executable must target iOS or Mac Catalyst.
+- Conversion fails if any iOS app extensions remain.
 
-Use `--macos --force` to refresh the runtime in an already-converted app. This builds a new Mac copy and leaves the input unchanged.
+### Conversion
 
-References to `@rpath/libswiftUIKit.dylib` are rewritten to `/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib`. Each binary is checked again for platform and library paths before signing.
+- `vtool` retags iOS binaries for Mac Catalyst 11.0 or later.
+- Retagged binaries keep their SDK version, with a minimum of 14.0.
+- Mac Catalyst and macOS libraries keep their original platform.
+- `@rpath/libswiftUIKit.dylib` becomes `/System/iOSSupport/usr/lib/swift/libswiftUIKit.dylib`.
 
-Hooks in `src/hooks/` are compiled into `UnipaRuntime.dylib` and loaded by the executable. Preflight checks filename conflicts and header space for the runtime, injected libraries, and platform changes.
+Retagging changes only metadata. The app may still fail at runtime.
+
+### Runtime
+
+unipa checks filename conflicts and header space for the runtime, injected libraries, and platform changes.
+
+Before signing, unipa checks each binary's platform and library paths again.
+
+Use `--macos --force` to refresh the runtime in a new copy of an already-converted app.
 
 ## Bundle settings
 
@@ -20,7 +34,16 @@ The Mac app filename uses the source app's display name, falling back to its bun
 
 `--bundle-id` and `--bundle-name` are shared with IPA output. See [bundle settings](bundle.md) for random and exact values, naming, nested IDs, and signing implications.
 
-Entitlements are replaced with a sandbox profile that allows outgoing network connections and declared location access. With `--inject`, the Mac app also receives incoming-network permission. Isolated Keychain storage adds access to the app's Keychain folder. Original entitlements are dropped, so push notifications, App Groups, and other provisioned features may need additional configuration.
+## Entitlements
+
+unipa replaces the original entitlements with a sandbox profile.
+
+- Outgoing connections are allowed by default.
+- `--inject` also allows incoming connections.
+- [Location access](#location-access) requires a usage description.
+- Isolated Keychain storage grants access to the app's Keychain folder.
+
+Push notifications, cross-app sharing, and other provisioned features may need extra setup.
 
 ## Keychain storage
 
