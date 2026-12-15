@@ -85,7 +85,7 @@ static void unipa_rebind_section(unipa_section_t *section, intptr_t slide,
             for (size_t j = 0; j < entry->count; j++) {
                 struct rebinding *rebinding = &entry->items[j];
                 if (strcmp(symbol_name + 1, rebinding->name) != 0) continue;
-                if (rebinding->replaced && bindings[i] != rebinding->replacement) {
+                if (rebinding->replaced && !*rebinding->replaced && bindings[i] != rebinding->replacement) {
                     *rebinding->replaced = bindings[i];
                 }
                 vm_protect(mach_task_self(), (vm_address_t)bindings,
